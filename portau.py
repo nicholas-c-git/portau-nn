@@ -56,6 +56,9 @@ OBSERVATION7_UNSEEN_CARDS = 81
 OBSERVATION8_SCORES = 95
 OBSERVATION_SPACE_SIZE = 97
 
+class IllegalMoveException(Exception):
+    "Illegal move played"
+
 #player 0 vs player 1
 class PortauGame:
 
@@ -65,17 +68,17 @@ class PortauGame:
         self.reset()
 
     #manually set all class variables, mostly for testing
-    def set_game_state(self, board, hands, deck, remaining_deck, scores, current_player, over, mask_cache) -> None:
-        self.board, self.hands, self.deck, self.remaining_deck, self.scores, self.current_player, self.over, self._mask_cache = board, hands, deck, remaining_deck, scores, current_player, over, mask_cache
+    def set_game_state(self, board, hands, deck, remaining_deck, scores, current_player, over, mask_cache=[], outcome_type="") -> None:
+        self.board, self.hands, self.deck, self.remaining_deck, self.scores, self.current_player, self.over = board, hands, deck, remaining_deck, scores, current_player, over
+        self._mask_cache = mask_cache
+        self.outcome_type = outcome_type
 
     #draw 1 card, returns the drawn card's ID
     def deck_draw(self) -> int | None:
 
-        #if deck is empty:
+        #return None if deck is empty
         if not self.deck:
-            #an empty deck is quite unlikely to happen, we'll end the game and determine the winner by points
-            self.over = True
-            return None #exit early since game over
+            return None
 
         card = self.deck.pop()
 
@@ -104,6 +107,7 @@ class PortauGame:
         self.current_player = int(self.rng.integers(2))
         self.over = False
         self._mask_cache = [False for x in range(ACTION_SPACE_SIZE)]
+        self.outcome_type = "in progress"
 
         #set up board, then shuffle deck
         
@@ -133,7 +137,7 @@ class PortauGame:
 
     #checks if your move is legal, assuming you have the card
     #   True if legal, False if illegal
-    def check_slot(self, slot, joker=False) -> bool:
+    def check_slot(self, slot:int, joker=False) -> bool:
 
         #slot outside of board bounds
         if slot < 0 or slot >= BOARD_SIZE:
@@ -152,11 +156,11 @@ class PortauGame:
     #placing a card onto the board
     #   returns earned points, or None if illegal move
     #   points_only to just look at potential points earned
-    def place(self, slot, joker=False, points_only=False) -> int | None:
+    def place(self, slot:int, joker=False, points_only=False) -> int:
 
         #if the move is illegal, return None
         if not self.check_slot(slot, joker):
-            return None
+            raise IllegalMoveException(f"place({slot}, {joker=}, {points_only=})")
         
         #steal joker
         if self.board[slot] == SLOT_JOKER:
@@ -200,7 +204,7 @@ class PortauGame:
         return 4
 
     #difference between the scores, negativity depending on who's asking
-    def score_diff(self, me) -> int:
+    def score_diff(self, me:int) -> int:
         #ensure the player number is valid
         assert me in (0,1), f"score_diff({me}) not acceptable"
 
@@ -212,7 +216,7 @@ class PortauGame:
         return player_1_points - player_0_points
 
     #1 if winning, -1 if losing, 0 if it's a draw/tie
-    def outcome(self, me) -> int:
+    def outcome(self, me:int) -> int:
         #ensure the game is over
         assert self.over, f"outcome({me}) called before game over"
 
@@ -222,7 +226,7 @@ class PortauGame:
         return 0
 
     #returns a True-False list of size ACTION_SPACE_SIZE, True if the action is legal, False if illegal
-    def legal_mask(self, me) -> list[bool]:
+    def legal_mask(self, me:int) -> list[bool]:
         #ensure the game isn't over
         if self.over: return [False] * ACTION_SPACE_SIZE
 
@@ -268,7 +272,7 @@ class PortauGame:
 
     #applying a player's action to the game
     #   returns True while it's still the player turn, False otherwise
-    def step(self, me, action) -> bool:
+    def step(self, me:int, action:int) -> bool:
 
         #ensuring the game isn't over
         assert not self.over, "game is already over"
@@ -319,6 +323,7 @@ class PortauGame:
             #if no cards left, end the game
             if card is None:
                 self.over = True
+                self.outcome_type = "deck exhausted after discard"
                 return True
 
             #place it in the player's NOT_DISCARD_READY hand
@@ -328,6 +333,7 @@ class PortauGame:
             self._mask_cache = self.legal_mask(me)
             if True not in self._mask_cache:
                 self.over = True
+                self.outcome_type = "no legal moves after discard"
                 return True
 
             #end the step early so it's still this player's turn
@@ -342,11 +348,13 @@ class PortauGame:
         #if no moves are made
         else:
             self.over = True
+            self.outcome_type = "no moves made during step()"
             return False
 
         #if the board is full, end the game immediately
         if SLOT_EMPTY not in self.board:
             self.over = True
+            self.outcome_type = "board filled"
             return False
 
         #refill the player's hand if needed
@@ -357,6 +365,7 @@ class PortauGame:
             #if no cards left, end the game
             if card is None:
                 self.over = True
+                self.outcome_type = "deck exhausted during refill"
                 return False
 
 
@@ -372,11 +381,12 @@ class PortauGame:
         #checking if other player can move
         self._mask_cache = self.legal_mask(0 if me else 1)
         self.over = True if True not in self._mask_cache else False
+        if self.over: self.outcome_type = "no legal moves for opponent after step()"
         
         return False
 
     #returns an observation list from the player's perspective
-    def observation(self, me) -> list[int]:
+    def observation(self, me:int) -> list[int]:
         obs = [0 for x in range(OBSERVATION_SPACE_SIZE)]
 
         #filling in observation space by category
