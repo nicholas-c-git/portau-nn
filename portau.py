@@ -68,7 +68,7 @@ class PortauGame:
         self.reset()
 
     #manually set all class variables, mostly for testing
-    def set_game_state(self, board, hands, deck, remaining_deck, scores, current_player, over, mask_cache=[], outcome_type="") -> None:
+    def set_game_state(self, board, hands, deck, remaining_deck, scores, current_player, over, mask_cache=[False for x in range(ACTION_SPACE_SIZE)], outcome_type="") -> None:
         self.board, self.hands, self.deck, self.remaining_deck, self.scores, self.current_player, self.over = board, hands, deck, remaining_deck, scores, current_player, over
         self._mask_cache = mask_cache
         self.outcome_type = outcome_type
@@ -103,8 +103,8 @@ class PortauGame:
         self.remaining_deck = [4 for x in range(TOTAL_CARD_TYPES)]
         #score of player 0, then player 1
         self.scores = [0,0]
-        #current_player is either player 0 or player 1
-        self.current_player = int(self.rng.integers(2))
+        #current_player is either 0 or 1
+        self.current_player = 0
         self.over = False
         self._mask_cache = [False for x in range(ACTION_SPACE_SIZE)]
         self.outcome_type = "in progress"
@@ -134,74 +134,6 @@ class PortauGame:
 
         #set up the mask cache for whoever goes first
         self._mask_cache = self.legal_mask(self.current_player)
-
-    #checks if your move is legal, assuming you have the card
-    #   True if legal, False if illegal
-    def check_slot(self, slot:int, joker=False) -> bool:
-
-        #slot outside of board bounds
-        if slot < 0 or slot >= BOARD_SIZE:
-            return False
-
-        #placing any card into an occupied slot
-        if self.board[slot] == SLOT_OCCUPIED:
-            return False
-
-        #placing joker onto another joker
-        if joker and self.board[slot] == SLOT_JOKER:
-            return False
-        
-        return True
-
-    #placing a card onto the board
-    #   returns earned points, or None if illegal move
-    #   points_only to just look at potential points earned
-    def place(self, slot:int, joker=False, points_only=False) -> int:
-
-        #if the move is illegal, return None
-        if not self.check_slot(slot, joker):
-            raise IllegalMoveException(f"place({slot}, {joker=}, {points_only=})")
-        
-        #steal joker
-        if self.board[slot] == SLOT_JOKER:
-            if not points_only: self.board[slot] = SLOT_OCCUPIED
-            return 1
-
-        #placing any card into SLOT_EMPTY slot
-        if not points_only: self.board[slot] = SLOT_JOKER if joker else SLOT_OCCUPIED
-
-        #calculating score
-
-        #edge detectors
-        left_edge = slot - 1
-        right_edge = slot + 1
-
-        #find left edge card
-        #   equals -1 if not edge card found
-        while (left_edge > -1):
-            if self.board[left_edge] != SLOT_EMPTY:
-                break
-
-            left_edge -= 1
-
-        #find right edge card
-        #   equals BOARD_SIZE if not edge card found
-        while (right_edge < BOARD_SIZE):
-            if self.board[right_edge] != SLOT_EMPTY:
-                break
-
-            right_edge += 1
-
-        #interpret edges
-
-        #one edge is not within the board
-        if (left_edge <= -1) or (right_edge >= BOARD_SIZE):
-            return 2
-        #edge cards are equally far
-        elif slot - left_edge == right_edge - slot:
-            return 7
-        #edge cards exits
-        return 4
 
     #difference between the scores, negativity depending on who's asking
     def score_diff(self, me:int) -> int:
@@ -243,7 +175,7 @@ class PortauGame:
         for i in range(ACTION1_CARD, ACTION2_JOKER):
             #legal if the player has that card and the slot is unoccupied
             if (self.hands[me][DISCARD_READY][i] > 0 or
-                self.hands[me][NOT_DISCARD_READY][i] > 0) and self.check_slot(i,joker=False):
+                self.hands[me][NOT_DISCARD_READY][i] > 0) and check_slot(self.board, i,joker=False):
                 mask[i] = True
 
         #playing joker: actions 13 to 25 (13 total)
@@ -252,7 +184,7 @@ class PortauGame:
             self.hands[me][NOT_DISCARD_READY][JOKER_ID] > 0):
                 
                 for i in range(ACTION2_JOKER,ACTION3_DISCARD):
-                    if self.check_slot(i-ACTION2_JOKER,joker=True):
+                    if check_slot(self.board, i-ACTION2_JOKER,joker=True):
                         mask[i] = True
 
         #discard: 26-39 (14 total)
@@ -289,7 +221,7 @@ class PortauGame:
                 self.hands[me][DISCARD_READY][action] -= 1
 
             #place the card and award the points
-            points = self.place(action,joker=False)
+            points = place(self.board, action,joker=False)
             self.scores[me] += points
 
             #if it was a joker steal, give the player the joker
@@ -305,7 +237,7 @@ class PortauGame:
                 self.hands[me][DISCARD_READY][JOKER_ID] -= 1
 
             #place the card and award the points
-            points = self.place(action-ACTION2_JOKER,joker=True)
+            points = place(self.board, action-ACTION2_JOKER,joker=True)
             self.scores[me] += points
 
         #discarding a card
@@ -423,3 +355,73 @@ class PortauGame:
 
     def get_mask_cache(self) -> list[bool]:
         return self._mask_cache
+
+#static methods
+
+#checks if your move is legal, assuming you have the card
+#   True if legal, False if illegal
+def check_slot(board:list[int], slot:int, joker=False) -> bool:
+
+    #slot outside of board bounds
+    if slot < 0 or slot >= BOARD_SIZE:
+        return False
+
+    #placing any card into an occupied slot
+    if board[slot] == SLOT_OCCUPIED:
+        return False
+
+    #placing joker onto another joker
+    if joker and board[slot] == SLOT_JOKER:
+        return False
+    
+    return True
+
+#placing a card onto the board
+    #   returns earned points, raises IllegalMoveException on illegal moves
+    #   points_only to just look at potential points earned
+def place(board:list[int], slot:int, joker=False, points_only=False) -> int:
+
+    #if the move is illegal, raise an IllegalMoveException
+    if not check_slot(board, slot, joker):
+        raise IllegalMoveException(f"place({slot}, {joker=}, {points_only=})")
+    
+    #steal joker
+    if board[slot] == SLOT_JOKER:
+        if not points_only: board[slot] = SLOT_OCCUPIED
+        return 1
+
+    #placing any card into SLOT_EMPTY slot
+    if not points_only: board[slot] = SLOT_JOKER if joker else SLOT_OCCUPIED
+
+    #calculating score
+
+    #edge detectors
+    left_edge = slot - 1
+    right_edge = slot + 1
+
+    #find left edge card
+    #   equals -1 if not edge card found
+    while (left_edge > -1):
+        if board[left_edge] != SLOT_EMPTY:
+            break
+
+        left_edge -= 1
+
+    #find right edge card
+    #   equals BOARD_SIZE if not edge card found
+    while (right_edge < BOARD_SIZE):
+        if board[right_edge] != SLOT_EMPTY:
+            break
+
+        right_edge += 1
+
+    #interpret edges
+
+    #one edge is not within the board
+    if (left_edge <= -1) or (right_edge >= BOARD_SIZE):
+        return 2
+    #edge cards are equally far
+    elif slot - left_edge == right_edge - slot:
+        return 7
+    #edge cards exits
+    return 4
