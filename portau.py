@@ -1,6 +1,8 @@
 #game based off of:
 #https://www.warframe.com/en/portau-rules
 
+from typing import Any
+
 import numpy as np
 
 #used in board, hands
@@ -63,8 +65,8 @@ class PortauGame:
         self.reset()
 
     #manually set all class variables, mostly for testing
-    def set_game_state(self, board, hands, deck, remaining_deck, scores, current_player, over) -> None:
-        self.board, self.hands, self.deck, self.remaining_deck, self.scores, self.current_player, self.over = board, hands, deck, remaining_deck, scores, current_player, over
+    def set_game_state(self, board, hands, deck, remaining_deck, scores, current_player, over, mask_cache) -> None:
+        self.board, self.hands, self.deck, self.remaining_deck, self.scores, self.current_player, self.over, self._mask_cache = board, hands, deck, remaining_deck, scores, current_player, over, mask_cache
 
     #draw 1 card, returns the drawn card's ID
     def deck_draw(self) -> int | None:
@@ -101,6 +103,7 @@ class PortauGame:
         #current_player is either player 0 or player 1
         self.current_player = int(self.rng.integers(2))
         self.over = False
+        self._mask_cache = [False for x in range(ACTION_SPACE_SIZE)]
 
         #set up board, then shuffle deck
         
@@ -122,8 +125,11 @@ class PortauGame:
         for player in range(2):
             for _ in range(4):
                 card = self.deck_draw()
-                assert card, "reset() failed to give starting hands"
+                assert card is not None, "reset() failed to give starting hands"
                 self.hands[player][DISCARD_READY][card] += 1
+
+        #set up the mask cache for whoever goes first
+        self._mask_cache = self.legal_mask(self.current_player)
 
     #checks if your move is legal, assuming you have the card
     #   True if legal, False if illegal
@@ -207,7 +213,7 @@ class PortauGame:
 
     #1 if winning, -1 if losing, 0 if it's a draw/tie
     def outcome(self, me) -> int:
-        #ensure the game isn't over
+        #ensure the game is over
         assert self.over, f"outcome({me}) called before game over"
 
         diff = self.score_diff(me)
@@ -264,9 +270,11 @@ class PortauGame:
     #   returns True while it's still the player turn, False otherwise
     def step(self, me, action) -> bool:
 
+        #ensuring the game isn't over
+        assert not self.over, "game is already over"
+        
         #ensuring it's a legal move
-        mask = self.legal_mask(me)
-        assert mask[action], f"step({me}, {action}) tries to do an illegal move"
+        assert self._mask_cache[action], f"step({me}, {action}) tries to do an illegal move"
 
         #playing a regular card
         if ACTION1_CARD <= action < ACTION2_JOKER:
@@ -311,13 +319,16 @@ class PortauGame:
             #if no cards left, end the game
             if card is None:
                 self.over = True
+                return True
 
             #place it in the player's NOT_DISCARD_READY hand
             self.hands[me][NOT_DISCARD_READY][card] += 1
 
             #checking if there are legal moves left
-            mask = self.legal_mask(me)
-            self.over = True if True not in mask else False
+            self._mask_cache = self.legal_mask(me)
+            if True not in self._mask_cache:
+                self.over = True
+                return True
 
             #end the step early so it's still this player's turn
             return True
@@ -331,10 +342,12 @@ class PortauGame:
         #if no moves are made
         else:
             self.over = True
+            return False
 
         #if the board is full, end the game immediately
         if SLOT_EMPTY not in self.board:
             self.over = True
+            return False
 
         #refill the player's hand if needed
         cards_in_hand = sum(self.hands[me][DISCARD_READY]) + sum(self.hands[me][NOT_DISCARD_READY])
@@ -344,6 +357,8 @@ class PortauGame:
             #if no cards left, end the game
             if card is None:
                 self.over = True
+                return False
+
 
             self.hands[me][DISCARD_READY][card] += 1
 
@@ -355,8 +370,8 @@ class PortauGame:
         self.current_player = 0 if me == 1 else 1
 
         #checking if other player can move
-        other_mask = self.legal_mask(0 if me else 1)
-        self.over = True if True not in other_mask else False
+        self._mask_cache = self.legal_mask(0 if me else 1)
+        self.over = True if True not in self._mask_cache else False
         
         return False
 
@@ -367,13 +382,13 @@ class PortauGame:
         #filling in observation space by category
 
         #board: 0-38 (13 total, binary)
-        for slot in self.board:
+        for i, slot in enumerate(self.board):
             if slot == SLOT_EMPTY:
-                obs[slot] = 1
+                obs[i] = 1
             elif slot == SLOT_OCCUPIED:
-                obs[slot+OBSERVATION2_OCCUPIED_BOARD] = 1
+                obs[i+OBSERVATION2_OCCUPIED_BOARD] = 1
             elif slot == SLOT_JOKER:
-                obs[slot+OBSERVATION3_JOKER_BOARD] = 1
+                obs[i+OBSERVATION3_JOKER_BOARD] = 1
 
         #DISCARD_READY hand: 39-52 (14 total, int)
         for card in range(TOTAL_CARD_TYPES):
@@ -395,3 +410,6 @@ class PortauGame:
         obs[OBSERVATION8_SCORES], obs[OBSERVATION8_SCORES+1] = self.scores[me], self.scores[0 if me else 1]
 
         return obs
+
+    def get_mask_cache(self) -> list[bool]:
+        return self._mask_cache
