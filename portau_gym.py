@@ -68,4 +68,3 @@ class PortauGym(gym.Env):
                 self.steps >= self.max_steps,
                 {"mask_cache":self.game.get_mask_cache()}
                 )
-                
