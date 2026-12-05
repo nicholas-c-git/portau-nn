@@ -12,6 +12,9 @@ class RandomBot:
         legal = [i for i, ok in enumerate(mask) if ok]
         return legal[int(self.rng.integers(len(legal)))]
 
+    def __str__(self) -> str:
+        return "RandomBot"
+
 #randomly picks a legal move, prioritizing placing a card over discarding
 class BetterRandomBot:
     #set up rng
@@ -28,6 +31,9 @@ class BetterRandomBot:
         #discard if needed
         other_plays = [i+pt.ACTION3_DISCARD for i, ok in enumerate(mask[pt.ACTION3_DISCARD:pt.ACTION_SPACE_SIZE]) if ok]
         return other_plays[int(self.rng.integers(len(other_plays)))]
+
+    def __str__(self) -> str:
+        return "BetterRandomBot"
 
 #picks the move that scores the most points immediately
 class HeuristicBot:
@@ -84,3 +90,6 @@ class HeuristicBot:
 
         #nothing legal
         assert False, f"heuristic couldn't find a move\n{best_action, most_points}\n{obs}\n{mask}"
+
+    def __str__(self) -> str:
+        return "HeuristicBot"

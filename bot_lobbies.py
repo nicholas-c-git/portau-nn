@@ -4,6 +4,9 @@ import numpy as np
 import time
 
 start = time.perf_counter()
+start_ns = time.perf_counter_ns()
+
+NUM_GAMES = 10000
 
 game = pt.PortauGame(rng=np.random.default_rng())
 heu = bots.HeuristicBot()
@@ -12,6 +15,7 @@ bran = bots.BetterRandomBot()
 
 results = {}
 
+#function for playing each game
 def play(p1, p2):
     me = int(game.rng.integers(0,1))
     opp = 0 if me else 1
@@ -32,11 +36,22 @@ def play(p1, p2):
     #refreshing the game
     game.reset()
 
-for i in range(10000): # ten thousand games
-    play(heu, bran)
-
-print(results.items())
+#playing a number of games
+p1 = heu
+p2 = bran
+for i in range(NUM_GAMES):
+    play(p1, p2)
 
 end = time.perf_counter()
+end_ns = time.perf_counter_ns()
 
-print(f"time taken: {end-start}")
+#show results
+print(f"\nResults of {p1} vs {p2}:")
+
+print(f"\nnumber of games: {NUM_GAMES} games")
+print(f"total time taken: {round(end-start,3)} seconds")
+print(f"time per game: {round(((end_ns-start_ns)/NUM_GAMES)/1000000,6)} miliseconds")
+
+print("\n(Ending type: amount of games)")
+for key,value in results.items():
+    print(f"{key[1]}: {value} games ({value/NUM_GAMES})")
